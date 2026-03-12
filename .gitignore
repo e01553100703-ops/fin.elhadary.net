@@ -1,0 +1,54 @@
+# Global system files
+.DS_Store
+Thumbs.db
+
+# Local IDE/editor
+.idea/
+.vscode/
+*.iml
+
+# Python env/cache
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Flutter/Dart caches and outputs
+**/.dart_tool/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.pub/
+**/.pub-cache/
+**/build/
+**/coverage/
+**/doc/api/
+
+# Flutter platform ephemeral outputs
+flutter_app/linux/flutter/ephemeral/
+flutter_app/macos/Flutter/ephemeral/
+flutter_app/windows/flutter/ephemeral/
+
+# Android local/signing files
+flutter_app/android/local.properties
+flutter_app/android/key.properties
+flutter_app/android/*.jks
+flutter_app/android/app/*.jks
+
+# Local release artifacts
+*.apk
+*.aab
+*.ipa
+*.exe
+*.msi
+*.zip
+*.tar.gz
+*.appimage
+*.deb
+*.rpm
+
+# Server runtime/generated directories
+source-system/downloads/*
+source-system/uploads/*
+!source-system/downloads/README.txt
+!source-system/downloads/index.html
+

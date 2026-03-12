@@ -1,0 +1,113 @@
+name: Build Windows Release
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter Version
+        run: flutter --version
+
+      - name: Install Dependencies
+        run: flutter pub get
+        working-directory: flutter_app
+
+      - name: Build Windows Release
+        run: flutter build windows --release
+        working-directory: flutter_app
+
+      - name: Resolve App Version
+        id: app_version
+        shell: pwsh
+        working-directory: flutter_app
+        run: |
+          $line = (Get-Content pubspec.yaml | Where-Object { $_ -match '^version:\s*' } | Select-Object -First 1)
+          if (-not $line) { throw "pubspec.yaml version line not found." }
+
+          $versionText = ($line -replace '^version:\s*', '').Trim()
+          $parts = $versionText.Split('+')
+          $buildName = $parts[0].Trim()
+          $buildNumber = if ($parts.Length -gt 1) { $parts[1].Trim() } else { "1" }
+          $artifactName = "finmobile_windows_v${buildName}_b${buildNumber}"
+
+          "build_name=$buildName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "build_number=$buildNumber" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "artifact_name=$artifactName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Package ZIP
+        id: package_zip
+        shell: pwsh
+        working-directory: flutter_app
+        run: |
+          $releaseDir = "build/windows/x64/runner/Release"
+          if (!(Test-Path $releaseDir)) { throw "Release folder not found: $releaseDir" }
+
+          $artifactName = "${{ steps.app_version.outputs.artifact_name }}"
+          $zipRelPath = "build/windows/x64/runner/$artifactName.zip"
+          if (Test-Path $zipRelPath) { Remove-Item $zipRelPath -Force }
+
+          Compress-Archive -Path "$releaseDir/*" -DestinationPath $zipRelPath -CompressionLevel Optimal
+          "zip_rel_path=$zipRelPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.app_version.outputs.artifact_name }}
+          path: flutter_app/${{ steps.package_zip.outputs.zip_rel_path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Validate Deploy Secrets
+        shell: pwsh
+        env:
+          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
+          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
+          RELEASE_SSH_PASSWORD: ${{ secrets.RELEASE_SSH_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_SSH_HOST)) { throw "Missing secret: RELEASE_SSH_HOST" }
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_SSH_USER)) { throw "Missing secret: RELEASE_SSH_USER" }
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_SSH_PASSWORD)) { throw "Missing secret: RELEASE_SSH_PASSWORD" }
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install Deploy Dependency
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install paramiko
+
+      - name: Publish To Server
+        shell: pwsh
+        env:
+          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
+          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
+          RELEASE_SSH_PASSWORD: ${{ secrets.RELEASE_SSH_PASSWORD }}
+          RELEASE_BASE_URL: ${{ secrets.RELEASE_BASE_URL }}
+        run: |
+          $baseUrl = if ([string]::IsNullOrWhiteSpace($env:RELEASE_BASE_URL)) { "https://fin.elhadary.net" } else { $env:RELEASE_BASE_URL }
+          python deployment/publish_release.py `
+            --host "$env:RELEASE_SSH_HOST" `
+            --user "$env:RELEASE_SSH_USER" `
+            --password "$env:RELEASE_SSH_PASSWORD" `
+            --platform windows `
+            --version "${{ steps.app_version.outputs.build_name }}" `
+            --build "${{ steps.app_version.outputs.build_number }}" `
+            --file "flutter_app/${{ steps.package_zip.outputs.zip_rel_path }}" `
+            --base-url "$baseUrl" `
+            --force-update `
+            --release-notes "Windows release ${{ steps.app_version.outputs.build_name }}+${{ steps.app_version.outputs.build_number }}"
